@@ -1,0 +1,6 @@
+# dsh-code-explainer bundle patch: one row inserting the dual-face plugin.
+# The Host half owns the model call and the streaming HTTP route; the Client
+# half owns the code-block entry points and the explanation panel.
+- insert:
+    - id: dsh-code-explainer
+      name: 'dsh-code-explainer'

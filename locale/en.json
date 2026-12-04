@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Code explainer",
+    "description": "In-place graded explanations for code blocks in the conversation: five adjustable detail grades, a draggable reading panel, focus chips and follow-up questions, streamed from the configured model."
+  }
+}
