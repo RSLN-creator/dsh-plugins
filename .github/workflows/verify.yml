@@ -1,0 +1,32 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Test all packages
+        run: pnpm -r test
+      - name: Privacy scan
+        run: |
+          if grep -RInE 'C:\\Users\\|D:\\9_Code_Workspace|ghp_[A-Za-z0-9]{20,}|github_pat_|AKIA[0-9A-Z]{16}' --exclude-dir=.git --exclude-dir=node_modules .; then
+            echo "privacy scan failed"
+            exit 1
+          fi
