@@ -40,7 +40,7 @@ for (const name of files) {
   const output = `${run.stdout ?? ''}${run.stderr ?? ''}`
   const summary = (output.match(/(\d+)\/(\d+) checks passed/) ?? [])[0] ?? '(no summary)'
   const unreachable = /unreachable|no server answered|behind the login fence|SKIP/.test(output)
-  const localDshMissing = NEEDS_LOCAL_DSH.has(name) && run.status !== 0
+  const localDshMissing = process.env.CI === 'true' && NEEDS_LOCAL_DSH.has(name) && run.status !== 0
     && /at least one profile exists|ENOENT|no such file/i.test(output)
 
   if (localDshMissing) {
