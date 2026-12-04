@@ -1,0 +1,15 @@
+# 依赖与构建产物
+node_modules/
+dist/
+.out/
+
+# 日志
+*.log
+
+# 编辑器
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
