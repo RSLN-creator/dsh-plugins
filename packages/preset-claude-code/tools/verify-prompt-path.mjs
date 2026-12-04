@@ -17,11 +17,24 @@ import os from 'node:os'
 import path from 'node:path'
 
 // 仓库根由本文件位置反推：tools/ 的上一级
+// _plugin-src 可能在工作区根，也可能在 monorepo 的上一级；逐级上溯找到为止。
+function findPluginSrc(start) {
+  let dir = start
+  for (let i = 0; i < 4; i++) {
+    const candidate = path.join(dir, '_plugin-src', 'dsh-claudecode-prompt')
+    if (fs.existsSync(candidate)) return candidate
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return path.join(start, '..', '_plugin-src', 'dsh-claudecode-prompt')
+}
+
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const PRESET_PROMPT = path.join(REPO_ROOT, 'prompt', 'cc4-rules.md')
 // 插件本体来自上游克隆，位置可用环境变量覆盖
 const PLUGIN_SRC = process.env.CLAUDECODE_PLUGIN_SRC?.trim()
-  || path.join(path.dirname(REPO_ROOT), '_plugin-src', 'dsh-claudecode-prompt')
+  || findPluginSrc(REPO_ROOT)
 const DSH_HOME = process.env.DSH_HOME?.trim() || path.join(os.homedir(), '.dsh')
 const PROFILE_NAME = `cc4-verify-${process.pid}`
 const PROFILE_DIR = path.join(DSH_HOME, 'profiles', PROFILE_NAME)
