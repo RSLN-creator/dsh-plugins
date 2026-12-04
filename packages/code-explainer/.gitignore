@@ -1,0 +1,24 @@
+# 依赖与工具本地状态
+node_modules/
+.mimosa/
+.zcode/
+.trae/
+.Codex/
+.tmp*/
+.pnpm-store/
+
+# .claude 只保留事件留痕，其余是本机工具状态
+.claude/*
+!.claude/GEP-skills/
+
+# 运行时日志与打包产物
+*.log
+*.tgz
+verify/shots/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
