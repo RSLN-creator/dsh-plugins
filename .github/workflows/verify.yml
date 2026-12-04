@@ -26,7 +26,7 @@ jobs:
         run: pnpm -r test
       - name: Privacy scan
         run: |
-          if grep -RInE 'C:\\Users\\|D:\\9_Code_Workspace|ghp_[A-Za-z0-9]{20,}|github_pat_|AKIA[0-9A-Z]{16}' --exclude-dir=.git --exclude-dir=node_modules .; then
+          if grep -RInE 'C:\\Users\\|D:\\9_Code_Workspace|ghp_[A-Za-z0-9]{20,}|github_pat_|AKIA[0-9A-Z]{16}' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.github .; then
             echo "privacy scan failed"
             exit 1
           fi

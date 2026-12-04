@@ -23,6 +23,9 @@ const verifyDir = join(here, '..', 'verify')
 /** 这些套件只有在 `dsh web` 运行时才有意义，缺少服务不算回归。 */
 const NEEDS_SERVER = new Set(['live-deployment.mjs', 'served-bundle.mjs'])
 
+/** 这些套件需要本机安装 DSH（profile / 主题包）；干净 CI 环境没有，按 SKIP 记。 */
+const NEEDS_LOCAL_DSH = new Set(['install-state.mjs', 'theme-tokens.mjs'])
+
 const files = readdirSync(verifyDir).filter((name) => name.endsWith('.mjs')).sort()
 
 const passed = []
@@ -37,8 +40,12 @@ for (const name of files) {
   const output = `${run.stdout ?? ''}${run.stderr ?? ''}`
   const summary = (output.match(/(\d+)\/(\d+) checks passed/) ?? [])[0] ?? '(no summary)'
   const unreachable = /unreachable|no server answered|behind the login fence|SKIP/.test(output)
+  const localDshMissing = NEEDS_LOCAL_DSH.has(name) && run.status !== 0
+    && /at least one profile exists|ENOENT|no such file/i.test(output)
 
-  if (run.status === 0 && !(NEEDS_SERVER.has(name) && unreachable && !/\d+\/\d+ checks passed/.test(output))) {
+  if (localDshMissing) {
+    skipped.push(`${name}  本机没有 DSH 安装/主题包，跳过`)
+  } else if (run.status === 0 && !(NEEDS_SERVER.has(name) && unreachable && !/\d+\/\d+ checks passed/.test(output))) {
     passed.push(`${name}  ${summary}`)
   } else if (NEEDS_SERVER.has(name) && unreachable) {
     skipped.push(`${name}  服务未运行，未做运行时验证`)
