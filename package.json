@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "自建 DeepSeek Harness 插件合集",
+  "license": "MIT",
   "scripts": {
     "test": "pnpm -r --if-present test"
   },
