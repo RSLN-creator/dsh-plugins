@@ -1,0 +1,13 @@
+{
+  "name": "@local/dsh-preset-claude-code",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Claude Code 模式 agent preset declaration",
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
