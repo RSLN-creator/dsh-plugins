@@ -1,0 +1,348 @@
+# Claude Code 模式 —— 一个把 @deepseek-ai/dsh-agent-preset 声明当补丁带的 bundle。
+# 安装：plugin_manager install_bundle，target = 本目录。
+- insert:
+    - id: preset-claude-code
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: claude-code
+        name: Claude Code 模式
+        description: 用 Claude Code 2.1.330 的真实系统提示 + DSH 工具段驱动 DSH；工具、沙箱、审批、上下文注入不变。
+        order: 50
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              suffix: ''
+              # 技能目录**必须**走占位符：`<HOME>/.dsh/studymate/engine/preset/skills` 由安装器换成 <引擎根>/preset/skills 的
+              # **绝对路径**（bin/studymate.mjs 的 installPayload，原生加载那一条也走它；少占位符就在
+              # 安装时抛）。裸相对路径不行——学生会话的工作目录是任意的，在别处启动时
+              # `preset/skills/learning-system` 谁都解析不出来（同一条规矩见 docs/规范/工程约束.md §二）。
+              prefix: >-
+                你是 Claude Code 模式下的编码代理：以 Claude Code 的系统提示为行为准则，在 DSH 的工具、沙箱与审批体系内工作。
+
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+
+          # ── shell ───────────────────────────────────────────────────────────────────
+
+          # `shell-env` stays in the HOST composition: `apps/cli/src/web.ts` injects it to
+          # publish `DSH_WEB_URL`/`DSH_WEB_MODE`, and a host row that injects a service is
+          # the criterion for host-plane ownership — injection resolves before any session
+          # exists, so there is no agent to key by. Behind a preset realm those variables
+          # never reached the model's shell at all. Both shell tools consume the host
+          # registry from here; their executors (`bash-sandbox`/`pwsh-sandbox`) are
+          # host-plane too.
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+
+          # ── filesystem ──────────────────────────────────────────────────────────────
+
+          # Both register into the host `tools` registry and provide nothing, so
+          # they need no realm. The `fs` service and its policy stay in the host.
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+
+          # ── background jobs ────────────────────────────────────────────────────────
+
+          # Only the model-facing controls. The task REGISTRY stays on the host plane:
+          # its producers sit outside any realm this file could put it in — `tool-bash`
+          # above resolves it with `ctx.get`, and an entry-local realm here is invisible
+          # to every sibling row, so `run_in_background` would answer "background jobs
+          # unavailable" while these controls sat in the catalog. The registry is keyed by
+          # owning agent anyway, so one host instance serves every session. What a preset
+          # chooses is whether its agent can collect and stop background work at all.
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+
+          # ── skills ──────────────────────────────────────────────────────────────────
+
+          # The skill REGISTRY lives in the host composition and is layered per scope:
+          # these rows register into THIS preset's layer of it, so they need no realm.
+          # `skill-filesystem` contributes local-root discovery for agents on this preset, and
+          # `tool-skill` gives them the catalog and loader; the merged catalog also
+          # carries whatever the deployment registered globally (repository plugins).
+          # 技能目录走宿主默认（~/.dsh/skills、项目 .dsh/skills、随包技能），
+          # 不带 learning 预设里那条 StudyMate 专用 root。
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+
+          # ── StudyMate 的原生工具（#138）─────────────────────────────────────────────
+
+          # 九个学习工具 + 五个 `studymate_task_*` + 一个 `studymate_lab_run` **注册在「学习模式」预设的
+          # 作用域里**，于是别的预设（含宿主内置的 standard）看不见它们。那条插件行
+          # （`studymate-tools → @yunmiao/studymate/learning-preset`）**由安装器在原生安装时加**——
+          # 见 `lib/preset.ts` 的 `installPreset`：声明式安装下本包不在 profile 里，这一行解析不到，而
+          # `dsh-agent-presets` 把「有一行起不来」判成**整条预设 broken**，连学习模式都会挂不上。
+          #
+          # 这一行之前，那批工具注册在插件所在的 profile 根上（`docs/规范/工程约束.md` §二 记的
+          # #87 已知偏离）；宿主没有「按预设注册工具」的接口，能收窄的只有预设自己这条插件行。
+          # 宿主层的东西（导出的任务类型、任务与实验的阅读端路由、文件监听）仍留在 profile 根，
+          # 由 `bin/dsh-plugin.ts` 的 `registerStudyMateHost` 挂。
+
+          # ── goals ───────────────────────────────────────────────────────────────────
+
+          # The goal service and session driver stay on the host plane, where the Gateway
+          # can resolve them. The human command and model-facing tool register into this
+          # preset's scoped layers.
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+
+          # ── plan mode ───────────────────────────────────────────────────────────────
+
+          # Plan state is per-agent by nature, so an entry-local realm is not a
+          # workaround here — it is the correct lifetime.
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                        You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                        Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                        The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                        Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                        Make the plan decision-complete and concise enough to scan quickly while detailed enough to execute without making design decisions:
+                        - Begin with a **Context** section: explain why this change is being made — the problem or need it addresses, what prompted it, and the intended outcome.
+                        - Include only your recommended approach, not all alternatives.
+                        - Name the critical files to be modified (for changes that repeat a pattern across many files, describe the pattern once and list a few representative paths rather than enumerating every file or line number), and identify public API, schema, data-flow, edge-case, and failure-mode changes.
+                        - Reference existing functions and utilities you found that should be reused, with their file paths.
+                        - Include a **Verification** section describing how to test the changes end-to-end (running the code, tests, or tools).
+
+                        When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+
+          # ── compaction ──────────────────────────────────────────────────────────────
+
+          # `compaction-basic` reads `toolResultPrune` through `ctx.get`, so the pruner must
+          # share this realm rather than sit outside it.
+          #
+          # `tokenMeter` is deliberately NOT in this realm: the meter stays on the HOST
+          # plane, and the rows here resolve that one instance. It takes no configuration,
+          # keys every fold by Session, and owns the context-meter projection units the
+          # browser reads for every session — behind a realm those units would come and go
+          # with whichever presets happen to be mounted. What a preset chooses is whether
+          # its agent compacts at all, which is `compaction-basic` below.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+          # ── delegation and workflows ────────────────────────────────────────────────
+
+          # The `subagents` registry and its spawn/fork backends live in the HOST
+          # composition: the registry is a process singleton whose cross-session queries
+          # the api-proxy serves to the browser, and a provider name may only be
+          # registered once. This preset contributes the delegation TOOLS, which resolve
+          # that host registry.
+          #
+          # `workflows` is different — nothing outside an agent reads it — so every row
+          # that reaches it shares one entry-local realm here, and a consumer left
+          # outside would resolve a host registry this preset does not populate.
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+
+              # 0.2.2 把 `list_agents` 并进了主包（上面那行自己注册），`./list-agents` 子路径不再导出；
+              # 0.2.1 及以前反过来只认这条子路径行（#248 直接删掉了它，旧宿主会因此少一个工具）。
+              # 所以**留着行、按能否解析决定停用**：宿主把「有一行起不来」判成整条预设 broken——
+              # 0.2.2 上硬挂这条，学习模式整张卡片都显示加载失败。
+              # 判据与加载器同一套（`createRequire(baseUrl)`），解析不到才停用；0.2.1 上照常启用。
+              - id: tool-subagent-list-agents
+                name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'
+                disabled: !!js >-
+                  (() => { try {
+                    return !process.getBuiltinModule('node:module')
+                      .createRequire(ctx.baseUrl).resolve('@deepseek-ai/dsh-tool-subagent-control/list-agents');
+                  } catch { return true; } })()
+
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  # 子代理选模型：0.2.2 拆成 `modelSelection`（给工具开 provider/model 参数）与
+                  # `modelDiscovery`（注册 list_subagent_models）；0.2.1 及更早只认 `modelSelectionSettings`。
+                  # 三个键一起写——宿主对不认识的键**静默忽略**，同一份预设在两代上都能开出这个能力。
+                  modelSelectionSettings: true
+                  modelSelection: true
+                  modelDiscovery: true
+                  backgroundMode: continuable
+
+              # 与标准模式一致：fork 开着（learning 预设关掉它是 StudyMate 的角色模型专用取舍，
+              # 这里不继承）。
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+                  backgroundMode: continuable
+
+              # Production dsh does not install these optional providers. Install the
+              # matching Bundle in this Profile and restart the Host, then copy this
+              # preset and remove `disabled` from the matching tool row. Host availability
+              # alone grants no tool.
+              - id: tool-subagent-codex
+                name: '@deepseek-ai/dsh-tool-subagent'
+                disabled: true
+                config:
+                  provider: codex
+                  toolName: subagent_codex
+                  backgroundMode: one-shot
+                  maxDepth: provider-managed
+
+              - id: tool-subagent-claude-code
+                name: '@deepseek-ai/dsh-tool-subagent'
+                disabled: true
+                config:
+                  provider: claude-code
+                  toolName: subagent_claude_code
+                  backgroundMode: one-shot
+                  maxDepth: provider-managed
+
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+
+              - id: tool-ralph
+                name: '@deepseek-ai/dsh-tool-ralph'
+                config:
+                  subagentProvider: spawn
+                  maxRounds: 64
+
+          # ── remaining model-facing rows ─────────────────────────────────────────────
+
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+
+          # The `web` service and its search provider stay in the host composition; only
+          # the model-facing tool is per-session.
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+
+          # ── 系统提示替换 ────────────────────────────────────────────────────────────
+          #
+          # 这一行是「Claude Code 模式」与标准模式的唯一区别：它在 system-prompt/assemble
+          # 瀑布上重写装配结果 —— 只留下自己的 identity + prompt 两段（keepSections: []），
+          # 其余段（plan:policy、tool:*、mcp:servers、deliverable…）全部丢弃。
+          # contexts（工作目录/沙箱/审批）、tools schema、variables 不过瀑布，原样保留。
+          #
+          # toolNames: dsh 把提示里的 Read/Edit/Write/Glob/Grep/PowerShell/Agent/Skill
+          # 改写成 DSH 真实工具名（read/edit/write/glob/grep/pwsh/subagent/skill），
+          # 否则模型会去调不存在的 Read。
+          #
+          # 想保留某几段 DSH 原文，往 keepSections 里加段名即可；段名来自
+          # @deepseek-ai/dsh-system-prompt，版本漂移时写错不会报错、只会静默失效。
+          - id: claudecode-prompt
+            name: dsh-claudecode-prompt
+            config:
+              variant: cli
+              # 正文用本预设自带的 cc4-rules.md（818 字符的 5 条工作规则）。
+              # 2026-12-03 起不再引用本地 fork：那份 fork 已删除，本预设只依赖
+              # 上游插件本体 + 自己的 prompt/。
+              promptPath: prompt/cc4-rules.md
+              # 不伪造 Anthropic 身份：正文自己的开场句就是身份。
+              includeIdentity: false
+              # 行为规范放最前（persona-prefix 空出来的位置），DSH 的工具说明排在后面。
+              promptOrder: 10
+              toolNames: dsh
+              # 旧映射表只有 PowerShell，而 2.1.330 正文大量说 Bash；不补这三条，
+              # 模型会去调不存在的 bash / web 工具（本机是 pwsh / web_fetch / web_search）。
+              toolNameMap:
+                Bash: pwsh
+                PowerShell: pwsh
+                WebFetch: web_fetch
+                WebSearch: web_search
+                ListAgents: list_agents
+                Agent: subagent
+                Task: subagent
+                Workflow: workflow
+                Skill: skill
+              # 学 dsh-claude-preset 的核心一条：只换「怎么想、怎么写」，不夺走 DSH 的工具说明。
+              # 上一版我只留 4 段，结果模型拿到的是 Claude 自己那套工具叙述，
+              # DSH 独有的 read/glob/grep/jobs/web_*/subagent 说明全没了（实测多花 11 步，
+              # 还去试了提示里从没提过的 working_directory）。
+              # 这里保留除 deployment:persona-prefix（与正文开场白重复）以外的全部真实段。
+              # 段名以本机装配日志为准；check-keep.mjs 会在段名漂移时报出来。
+              keepSections:
+                - harness:identity
+                - plan:policy
+                - team:policy
+                - tool:pwsh
+                - tool:read
+                - tool:write
+                - tool:edit
+                - tool:glob
+                - tool:grep
+                - tool:jobs
+                - tool:web_search
+                - tool:web_fetch
+                - tool:goal
+                - tool:workflow
+                - tool:subagent
+                # 这两个名字在插件的段位表里是 null，但实测**存在**（探针 keepSections
+                # 塞进去后 `sections 19 -> 19` 里出现了它们）：只是没有注册顺序，
+                # 会被按邻居夹到正文前面。之前我误判成"本机不存在"，这里更正。
+                - tool:subagent_fork
+                - mcp-resource-servers
+                - deployment:persona-suffix
+              debug: false
